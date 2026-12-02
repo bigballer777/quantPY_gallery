@@ -13,12 +13,16 @@
 
 Daily numbers are in [`results/custom_vix_vs_published.csv`](results/custom_vix_vs_published.csv). The full walk-through, with every step explained, is [`custom_vix.ipynb`](custom_vix.ipynb).
 
-**Other horizons.** The same code with the target maturity changed also reproduces two more Cboe indexes over the same 20 days:
+**Other horizons and tickers.** The same code reproduces four more Cboe indexes: two other horizons on the S&P 500 (the same 20 days), and two indexes on a stock and an ETF (the last 10 days).
 
-| Index | Horizon | What differs from the VIX | Largest gap | Mean gap |
+| Index | Underlying and horizon | What differs from the VIX | Largest gap | Mean absolute gap |
 |---|---|---|---|---|
-| VIX9D | 9 days | Nothing but the target | 0.0375 | -0.015 |
-| VIX1D | 1 day | SPXW only, and time counted in business minutes (a 405-minute session, a 252-session year) | 0.0050 | -0.0003 |
+| VIX9D | SPX, 9 days | Nothing but the target | 0.0375 | 0.0149 |
+| VIX1D | SPX, 1 day | SPXW only, and time counted in business minutes (a 405-minute session, a 252-session year) | 0.0050 | 0.0027 |
+| VXEEM | EEM (emerging-markets ETF), 30 days | American-style options; monthly (third-Friday) expiries only | 0.0131 | 0.0029 |
+| VXAPL | AAPL, 30 days | American-style options; every listed expiry, weeklies included | 0.0049 | 0.0022 |
+
+The expiry rules for VXEEM and VXAPL are inferred by testing three candidate sets against ten dates; the wrong ones miss by 0.2 to 10 vol points. They are not read from Cboe's documents.
 
 For the 1-day index the notebook also shows the expected move it implies for the next session, set against what the S&P 500 actually did (18 sessions, one of them a 6-standard-deviation miss: an illustration, not a test).
 
@@ -30,9 +34,9 @@ The VIX is a model-free estimate of the variance the market expects in the S&P 5
 
 | Source | What it provides | Notes |
 |---|---|---|
-| iVolatility (REST API) | End-of-day SPX option chains: bid, ask, strike, expiry, root | Licensed. Never committed. Cached locally in `data/`, which git ignores |
+| iVolatility (REST API) | End-of-day option chains (SPX, EEM, AAPL): bid, ask, strike, expiry, root | Licensed. Never committed. Cached locally in `data/`, which git ignores |
 | FRED | U.S. Treasury constant-maturity yields for the risk-free rate, and S&P 500 closes | Free API key. FRED has no 2-month Treasury series |
-| Cboe | Published closes of VIX, VIX9D and VIX1D (public CSVs) | Used only as the answer key |
+| Cboe | Published closes of VIX, VIX9D, VIX1D, VXEEM and VXAPL (public CSVs) | Used only as the answer key |
 
 API keys live in a `.env` file at the repository root (see `.env.example`). The two Cboe methodology documents that define the calculation are not included. They are *Volatility Index Methodology: Cboe Volatility Index* and *Cboe Volatility Index Mathematics Methodology*.
 
@@ -62,7 +66,8 @@ API keys live in a `.env` file at the repository root (see `.env.example`). The 
 - Without the 2-month Treasury point the spline is slightly different from Cboe's. A one percentage point change in the rate moves the VIX by about 0.008.
 - The mean gap is -0.003. Rounding in the published numbers and small timing differences are the likely causes. I did not chase it further.
 - The 1-day index is replicated at the close only, not intraday. Trading days are inferred from SPXW expiry dates, and early-close days are listed by hand.
-- SPX only, end-of-day only, horizons of 1, 9 and 30 days. This is not a live index.
+- The VXEEM and VXAPL expiry rules are inferred from ten dates and are unproven for others. Third-Friday holiday shifts such as Good Friday are not handled. Matching Cboe's definition is not the same as the number being exact for American-style options.
+- End-of-day only, horizons of 1, 9 and 30 days, SPX plus two benchmark tickers. This is not a live index.
 - Not investment advice, and not for use with real money. See the [LICENSE](../LICENSE).
 
 ## Rerun
@@ -79,7 +84,7 @@ Put `IVOL_API_KEY` and `FRED_API_KEY` in `.env`, then:
 cd custom_vix && ../.venv/bin/jupyter nbconvert --to notebook --execute --inplace custom_vix.ipynb
 ```
 
-The first run makes about 7 iVolatility requests per trade date: roughly 150 for the 30-day parts and another 150 for the 9-day and 1-day parts. It also makes 23 FRED requests. After that, `data/` serves the cache.
+The first run makes about 7 iVolatility requests per trade date: roughly 150 for the 30-day parts, another 150 for the 9-day and 1-day parts, and 80 for the EEM and AAPL checks. It also makes 23 FRED requests. After that, `data/` serves the cache.
 
 ## Files
 
