@@ -4,6 +4,7 @@ Small, self-contained quant research studies. Each folder is one study with its 
 
 | study | question | result | status |
 |---|---|---|---|
+| [custom_vix](custom_vix/) | Can I compute a 30-day implied vol from raw option prices alone, with no pricing model? | Matches the published VIX within 0.009 vol points on 20 trading days; the same code also matches VIX9D, VIX1D, VXEEM and VXAPL | 30-day, 9-day, 1-day, EEM and AAPL done |
 
 ## License and disclaimer
 
