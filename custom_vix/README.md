@@ -13,6 +13,15 @@
 
 Daily numbers are in [`results/custom_vix_vs_published.csv`](results/custom_vix_vs_published.csv). The full walk-through, with every step explained, is [`custom_vix.ipynb`](custom_vix.ipynb).
 
+**Other horizons.** The same code with the target maturity changed also reproduces two more Cboe indexes over the same 20 days:
+
+| Index | Horizon | What differs from the VIX | Largest gap | Mean gap |
+|---|---|---|---|---|
+| VIX9D | 9 days | Nothing but the target | 0.0375 | -0.015 |
+| VIX1D | 1 day | SPXW only, and time counted in business minutes (a 405-minute session, a 252-session year) | 0.0050 | -0.0003 |
+
+For the 1-day index the notebook also shows the expected move it implies for the next session, set against what the S&P 500 actually did (18 sessions, one of them a 6-standard-deviation miss: an illustration, not a test).
+
 ## The idea
 
 The VIX is a model-free estimate of the variance the market expects in the S&P 500 over the next 30 days. For each of two expiries that bracket 30 days, the out-of-the-money options (puts below the forward, calls above it) are added up with a weight of 1/K², scaled by the strike spacing. The two variances are blended to exactly 30 days and annualised. There is no Black-Scholes model and no volatility surface anywhere in the calculation.
@@ -22,8 +31,8 @@ The VIX is a model-free estimate of the variance the market expects in the S&P 5
 | Source | What it provides | Notes |
 |---|---|---|
 | iVolatility (REST API) | End-of-day SPX option chains: bid, ask, strike, expiry, root | Licensed. Never committed. Cached locally in `data/`, which git ignores |
-| FRED | U.S. Treasury constant-maturity yields, for the risk-free rate | Free API key. FRED has no 2-month series |
-| Cboe | Published VIX closes (public CSV) | Used only as the answer key |
+| FRED | U.S. Treasury constant-maturity yields for the risk-free rate, and S&P 500 closes | Free API key. FRED has no 2-month Treasury series |
+| Cboe | Published closes of VIX, VIX9D and VIX1D (public CSVs) | Used only as the answer key |
 
 API keys live in a `.env` file at the repository root (see `.env.example`). The two Cboe methodology documents that define the calculation are not included. They are *Volatility Index Methodology: Cboe Volatility Index* and *Cboe Volatility Index Mathematics Methodology*.
 
@@ -52,7 +61,8 @@ API keys live in a `.env` file at the repository root (see `.env.example`). The 
 - Cboe uses quotes from its own exchange. iVolatility's are consolidated. The index-level and series-level filters Cboe applies to live values are not applied to an end-of-day snapshot.
 - Without the 2-month Treasury point the spline is slightly different from Cboe's. A one percentage point change in the rate moves the VIX by about 0.008.
 - The mean gap is -0.003. Rounding in the published numbers and small timing differences are the likely causes. I did not chase it further.
-- SPX only, 30-day only, end-of-day only. This is not the live VIX.
+- The 1-day index is replicated at the close only, not intraday. Trading days are inferred from SPXW expiry dates, and early-close days are listed by hand.
+- SPX only, end-of-day only, horizons of 1, 9 and 30 days. This is not a live index.
 - Not investment advice, and not for use with real money. See the [LICENSE](../LICENSE).
 
 ## Rerun
@@ -69,17 +79,17 @@ Put `IVOL_API_KEY` and `FRED_API_KEY` in `.env`, then:
 cd custom_vix && ../.venv/bin/jupyter nbconvert --to notebook --execute --inplace custom_vix.ipynb
 ```
 
-The first run makes about 7 iVolatility requests per trade date (roughly 150 for everything in the notebook) and 22 FRED requests. After that, `data/` serves the cache.
+The first run makes about 7 iVolatility requests per trade date: roughly 150 for the 30-day parts and another 150 for the 9-day and 1-day parts. It also makes 23 FRED requests. After that, `data/` serves the cache.
 
 ## Files
 
 | File | Job |
 |---|---|
 | `custom_vix.ipynb` | The walk-through and the results. The only place anything is run |
-| `vix_calc_functions.py` | The VIX mathematics, one small function per rule |
-| `ivol_data.py` | Fetch and cache iVolatility chains, pick Cboe's candidate expiries, add minutes to expiry |
+| `vix_calc_functions.py` | The VIX mathematics, one small function per rule, for any target maturity |
+| `ivol_data.py` | Fetch and cache iVolatility chains, pick Cboe's candidate expiries, add calendar or business minutes to expiry |
 | `rates.py` | Treasury yields from FRED and Cboe's bounded cubic spline |
-| `cboe_data.py` | Cboe's published VIX closes |
-| `pipeline.py` | Glue: one date from raw pull to VIX, and the same over many dates |
+| `cboe_data.py` | Cboe's published index closes (VIX, VIX9D, VIX1D) |
+| `pipeline.py` | Glue: one date from raw pull to VIX or VIX1D, and the same over many dates |
 | `results/` | The results table and chart |
 | `requirements.txt` | Pinned packages |
