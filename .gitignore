@@ -1,0 +1,26 @@
+# Environment and secrets
+.venv/
+venv/
+.env
+
+# Data (never published)
+data/
+
+# Third-party reference documents
+*.pdf
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
