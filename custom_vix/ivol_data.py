@@ -85,9 +85,16 @@ def pick_candidates(chain: pd.DataFrame, last_day: str, skip: tuple = (), end_of
     return pd.concat([spx, weekly[keep]])
 
 
+def pick_equity_candidates(chain: pd.DataFrame, expiries: str = "all") -> pd.DataFrame:
+    """Stock and ETF options: every expiry, only Fridays, or only the standard monthly (third Friday) ones."""
+    friday = chain["expiry"].dt.weekday == 4
+    keep = {"all": chain["expiry"].notna(), "fridays": friday, "monthly": friday & chain["expiry"].dt.day.between(15, 21)}
+    return chain[keep[expiries]]
+
+
 def add_minutes(chain: pd.DataFrame, snapshot: str) -> pd.DataFrame:
-    """Minutes from the snapshot to each expiry's settlement; drops the root column."""
-    settle = chain["expiry"] + pd.to_timedelta(chain["root"].map(SETTLE_HOUR), unit="h")
+    """Minutes from the snapshot to each expiry's settlement (SPX 9:30, everything else 16:00); drops the root column."""
+    settle = chain["expiry"] + pd.to_timedelta(chain["root"].map(SETTLE_HOUR).fillna(16.0), unit="h")
     minutes = ((settle - pd.Timestamp(snapshot)).dt.total_seconds() // 60).astype(int)
     return chain.assign(minutes=minutes).drop(columns="root")
 

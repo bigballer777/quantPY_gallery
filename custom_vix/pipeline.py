@@ -9,19 +9,26 @@ import vix_calc_functions as calc
 
 
 def chain_for_date(trade_date: str, snapshot_time: str = "16:00", skip: tuple = (),
-                   dte_from: int = 20, dte_to: int = 50, end_of_week_only: bool = True) -> pd.DataFrame:
-    """Cboe's candidate expiries for one trade date, with minutes to expiry, ready for the calculation."""
-    chain = ivol_data.clean_chain(ivol_data.fetch_chain("SPX", trade_date, dte_from, dte_to))
-    last_day = pd.Timestamp(trade_date) + pd.Timedelta(days=dte_to)
-    chain = ivol_data.pick_candidates(chain, last_day, skip, end_of_week_only)
+                   dte_from: int = 20, dte_to: int = 50, end_of_week_only: bool = True,
+                   ticker: str = "SPX", expiries: str = "all") -> pd.DataFrame:
+    """Candidate expiries for one trade date, with minutes to expiry, ready for the calculation.
+
+    SPX follows Cboe's VIX universe. Any other ticker keeps `expiries`: "all", "fridays" or "monthly".
+    """
+    chain = ivol_data.clean_chain(ivol_data.fetch_chain(ticker, trade_date, dte_from, dte_to))
+    if ticker == "SPX":
+        last_day = pd.Timestamp(trade_date) + pd.Timedelta(days=dte_to)
+        chain = ivol_data.pick_candidates(chain, last_day, skip, end_of_week_only)
+    else:
+        chain = ivol_data.pick_equity_candidates(chain, expiries)
     return ivol_data.add_minutes(chain, f"{trade_date} {snapshot_time}")
 
 
 def custom_vix_for_date(trade_date: str, curves: pd.DataFrame, snapshot_time: str = "16:00", skip: tuple = (),
                         target_days: float = 30, dte_from: int = 20, dte_to: int = 50,
-                        end_of_week_only: bool = True) -> dict:
+                        end_of_week_only: bool = True, ticker: str = "SPX", expiries: str = "all") -> dict:
     """Custom VIX (30 days by default) and the per-term details for one trade date."""
-    chain = chain_for_date(trade_date, snapshot_time, skip, dte_from, dte_to, end_of_week_only)
+    chain = chain_for_date(trade_date, snapshot_time, skip, dte_from, dte_to, end_of_week_only, ticker, expiries)
     yields = rates.last_curve_before(curves, trade_date)
     return calc.vix_from_chain(chain, lambda minutes: rates.cmt_rate(yields, minutes / 1440), target_days)
 
@@ -30,7 +37,7 @@ def run_dates(dates: list, curves: pd.DataFrame, published: pd.Series, half_days
               skip: tuple = (), **options) -> pd.DataFrame:
     """Custom VIX for each date next to a published value. A date with no data keeps its message.
 
-    `options` go to custom_vix_for_date: target_days, dte_from, dte_to, end_of_week_only.
+    `options` go to custom_vix_for_date: target_days, dte_from, dte_to, end_of_week_only, ticker, expiries.
     """
     half_days = half_days or {}
     rows = []
