@@ -1,4 +1,4 @@
-"""30-day implied volatility from an option chain, following the Cboe VIX methodology.
+"""Constant-maturity implied volatility (30 days by default) from an option chain, following the Cboe VIX methodology.
 
 The chain is a DataFrame with columns: expiry, minutes, strike, cp ("C" or "P"), bid, ask.
 `minutes` is the time from the snapshot to that expiry's settlement (same value on every row of an expiry).
@@ -10,12 +10,13 @@ MIN_PER_YEAR = 525_600
 MIN_30D = 43_200
 
 
-def pick_terms(minutes: pd.Series) -> tuple:
-    """Near term: the latest expiry within 30 days. Next term: the first expiry after it."""
-    near = minutes[minutes <= MIN_30D]
-    nxt = minutes[minutes > MIN_30D]
+def pick_terms(minutes: pd.Series, target_minutes: int = MIN_30D) -> tuple:
+    """Near term: the latest expiry within the target. Next term: the first expiry after it."""
+    minutes = minutes[minutes > 0]  # an expiry with no time left cannot be used
+    near = minutes[minutes <= target_minutes]
+    nxt = minutes[minutes > target_minutes]
     if near.empty or nxt.empty:
-        raise ValueError("need one expiry within 30 days and one beyond")
+        raise ValueError(f"need one expiry within {target_minutes} minutes and one beyond")
     return near.idxmax(), nxt.idxmin()
 
 
@@ -71,9 +72,9 @@ def strike_widths(strikes: np.ndarray) -> np.ndarray:
     return np.gradient(strikes)
 
 
-def expiry_variance(quotes: pd.DataFrame, rate: float, minutes: int) -> dict:
+def expiry_variance(quotes: pd.DataFrame, rate: float, minutes: int, minutes_per_year: int = MIN_PER_YEAR) -> dict:
     """Variance of one expiry from its strip, plus the numbers behind it."""
-    t = minutes / MIN_PER_YEAR
+    t = minutes / minutes_per_year
     f = forward(quotes, rate, t)
     k0 = find_k0(quotes, f)
     strip = select_strip(quotes, k0)
@@ -85,24 +86,25 @@ def expiry_variance(quotes: pd.DataFrame, rate: float, minutes: int) -> dict:
             "variance": float(variance), "n_strikes": len(strip)}
 
 
-def blend_30d(near: dict, nxt: dict) -> float:
-    """Interpolate the two variances to 30 days and annualize; returns vol in percent."""
+def blend_to_target(near: dict, nxt: dict, target_minutes: int = MIN_30D) -> float:
+    """Interpolate the two variances to the target maturity and annualize; returns vol in percent."""
     n1, n2 = near["minutes"], nxt["minutes"]
-    w1 = (n2 - MIN_30D) / (n2 - n1)
-    w2 = (MIN_30D - n1) / (n2 - n1)
+    w1 = (n2 - target_minutes) / (n2 - n1)
+    w2 = (target_minutes - n1) / (n2 - n1)
     total = near["t"] * near["variance"] * w1 + nxt["t"] * nxt["variance"] * w2
-    return float(100 * np.sqrt(total * MIN_PER_YEAR / MIN_30D))
+    return float(100 * np.sqrt(total * MIN_PER_YEAR / target_minutes))
 
 
-def vix_from_chain(chain: pd.DataFrame, rate_for) -> dict:
-    """30-day implied vol in VIX points, with per-term details. rate_for(minutes) gives the rate."""
+def vix_from_chain(chain: pd.DataFrame, rate_for, target_days: float = 30) -> dict:
+    """Implied vol in VIX points for the target maturity, with per-term details. rate_for(minutes) gives the rate."""
+    target_minutes = round(target_days * 1440)
     chain = chain.dropna(subset=["bid", "ask"])
     chain = chain.assign(mid=(chain["bid"] + chain["ask"]) / 2)
     minutes = chain.groupby("expiry")["minutes"].first()
     out = {}
-    for name, expiry in zip(["near", "next"], pick_terms(minutes)):
+    for name, expiry in zip(["near", "next"], pick_terms(minutes, target_minutes)):
         m = int(minutes[expiry])
         out[name] = expiry_variance(chain[chain["expiry"] == expiry], rate_for(m), m)
         out[name]["expiry"] = str(expiry)
-    out["vix"] = blend_30d(out["near"], out["next"])
+    out["vix"] = blend_to_target(out["near"], out["next"], target_minutes)
     return out

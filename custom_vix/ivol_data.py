@@ -11,6 +11,8 @@ BASE = "https://restapi.ivolatility.com"
 CHAIN_PATH = "/equities/eod/stock-opts-by-param"
 DATA_DIR = Path(__file__).parent / "data"
 SETTLE_HOUR = {"SPX": 9.5, "SPXW": 16.0}  # SPX settles at the 9:30 open, SPXW at the 16:00 close (ET)
+SESSION_MINUTES = 405  # one regular session, 9:30 to 16:15
+EXPIRY_DAY_MINUTES = 390  # 9:30 to the 16:00 SPXW settlement
 
 
 def api_key() -> str:
@@ -65,17 +67,20 @@ def clean_chain(raw: pd.DataFrame) -> pd.DataFrame:
     return chain[["expiry", "root", "strike", "cp", "bid", "ask"]]
 
 
-def pick_candidates(chain: pd.DataFrame, last_day: str, skip: tuple = ()) -> pd.DataFrame:
+def pick_candidates(chain: pd.DataFrame, last_day: str, skip: tuple = (), end_of_week_only: bool = True) -> pd.DataFrame:
     """Cboe's universe: SPX plus the last SPXW expiry of each week, minus SPXW sharing a date with an SPX.
 
     `last_day` is the last calendar day the pull covers, so a week cut short by the pull is not trusted.
     `skip` lists expiry dates to leave out by hand, for a case the documented rule does not explain.
+    `end_of_week_only=False` keeps every SPXW expiry, the daily ones too, for horizons much shorter than 30 days.
     """
     spx = chain[chain["root"] == "SPX"]
     weekly = chain[chain["root"] == "SPXW"]
     week = weekly["expiry"].dt.to_period("W")
     week_over = week.dt.end_time.dt.normalize() <= pd.Timestamp(last_day)
     end_of_week = weekly["expiry"] == weekly.groupby(week)["expiry"].transform("max")
+    if not end_of_week_only:
+        end_of_week, week_over = True, True
     keep = end_of_week & week_over & ~weekly["expiry"].isin(spx["expiry"]) & ~weekly["expiry"].isin(pd.to_datetime(list(skip)))
     return pd.concat([spx, weekly[keep]])
 
@@ -85,3 +90,19 @@ def add_minutes(chain: pd.DataFrame, snapshot: str) -> pd.DataFrame:
     settle = chain["expiry"] + pd.to_timedelta(chain["root"].map(SETTLE_HOUR), unit="h")
     minutes = ((settle - pd.Timestamp(snapshot)).dt.total_seconds() // 60).astype(int)
     return chain.assign(minutes=minutes).drop(columns="root")
+
+
+def add_business_minutes(chain: pd.DataFrame, trade_date: str, early_close_minutes: dict = None) -> pd.DataFrame:
+    """SPXW expiries after the trade date, with regular-session minutes from that day's close to settlement.
+
+    The expiry day counts 390 minutes, each full trading day before it counts 405. Weekends and holidays count
+    nothing. The SPXW expiry dates in the chain stand in for the trading days.
+    `early_close_minutes` maps an early-close expiry date to its session length, for example {"2026-11-27": 210}.
+    """
+    early = {pd.Timestamp(day): minutes for day, minutes in (early_close_minutes or {}).items()}
+    chain = chain[(chain["root"] == "SPXW") & (chain["expiry"] > pd.Timestamp(trade_date))]
+    trading_days = {day: i for i, day in enumerate(sorted(chain["expiry"].unique()))}
+    expiry_day = chain["expiry"].map(lambda day: early.get(day, EXPIRY_DAY_MINUTES))
+    minutes = chain["expiry"].map(trading_days) * SESSION_MINUTES + expiry_day
+    return chain.assign(minutes=minutes).drop(columns="root")
+
